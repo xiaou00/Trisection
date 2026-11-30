@@ -1,0 +1,604 @@
+\documentclass[12pt]{article}
+\usepackage[scaled=0.85]{DejaVuSansMono}
+\usepackage{fullpage}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{array,booktabs}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!60!black,
+    filecolor=magenta!60!black,
+    urlcolor=blue!60!black,
+    pdftitle={Straightedge-and-Compass Angle Trisection},
+}
+\setlength{\emergencystretch}{2em}
+
+% Use the supplied Lean language definition and add report-specific box styling.
+\definecolor{keywordcolor}{rgb}{0.7, 0.1, 0.1}
+\definecolor{tacticcolor}{rgb}{0.0, 0.1, 0.6}
+\definecolor{commentcolor}{rgb}{0.4, 0.4, 0.4}
+\definecolor{sortcolor}{rgb}{0.1, 0.5, 0.1}
+\definecolor{symbolcolor}{rgb}{0.0, 0.1, 0.6}
+\definecolor{attributecolor}{rgb}{0.7, 0.1, 0.1}
+\def\lstlanguagefiles{lstlean.tex}
+% Load Unicode substitutions before entering a verbatim listing.
+\lstloadlanguages{lean}
+\lstdefinestyle{leanstyle}{
+    language=lean,
+    % Keep UTF-8 bytes available to lstlean's Unicode substitutions.
+    extendedchars=true,
+    basicstyle=\ttfamily\footnotesize,
+    keywordstyle=[1]\color{keywordcolor},
+    keywordstyle=[2]\color{sortcolor},
+    keywordstyle=[3]\color{tacticcolor},
+    morekeywords=[3]{rintro,rcases,dsimp,unfold,simpa,norm_num,nlinarith,
+        linarith,ring,omega,positivity,fin_cases,decide,compute_degree,
+        monicity,subst,change,field_simp},
+    commentstyle=\color{commentcolor},
+    stringstyle=\color{commentcolor},
+    columns=fullflexible,
+    keepspaces=true,
+    showstringspaces=false,
+    breaklines=true,
+    breakatwhitespace=false,
+    tabsize=2,
+    frame=single,
+    rulecolor=\color{black!25},
+    backgroundcolor=\color{black!2},
+    framesep=5pt,
+    xleftmargin=6pt,
+    xrightmargin=6pt,
+    aboveskip=0.8\baselineskip,
+    belowskip=0.8\baselineskip,
+    captionpos=b,
+}
+% Keep each proof excerpt and its caption on the same page.
+\lstnewenvironment{lean}[1][]
+    {\noindent\minipage{\linewidth}\lstset{style=leanstyle,#1}}
+    {\endminipage}
+
+\newtheorem{definition}{Definition}[section]
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+
+\title{MS-EV0029 Project Contribution Report\\[0.4em]
+    \large Straightedge-and-Compass Angle Trisection}
+% Add the report author's name before submission.
+\author{}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Project overview}
+
+The project formalizes the impossibility of trisecting an arbitrary angle with
+an unmarked straightedge and compass. The counterexample is a constructible
+$60^\circ$ angle: constructing its trisecting ray would require a number of
+algebraic degree three, whereas straightedge-and-compass constructions produce
+coordinates contained in towers of extensions of degree at most two.
+
+\begin{theorem}[Main result]
+Even when a $60^\circ$ angle is supplied as input, its $20^\circ$ trisecting ray
+cannot be constructed with straightedge and compass. Consequently, no such
+construction works for every constructible angle strictly between $0$ and $\pi$.
+\end{theorem}
+
+This concerns angle trisection, not dividing a triangle into three equal areas.
+It also allows some angles to be trisectible; a $90^\circ$ angle is one example.
+
+The development has three proof modules and one import entry point:
+\begin{center}
+\begin{tabular}{@{}lp{0.61\textwidth}@{}}
+\toprule
+\textbf{File} & \textbf{Role}\\
+\midrule
+\path{Trisection/Algebra.lean} &
+Quadratic towers, extension degrees, and the irreducible cubic.\\
+\path{Trisection/Euc.lean} &
+Coordinate geometry, finite constructions, and their field invariant.\\
+\path{Trisection/Trisection.lean} &
+Given angles, ray normalization, and the final contradiction.\\
+\path{Trisection.lean} & Exports the development through \texttt{import Trisection}.\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The code boxes below reproduce declarations from these files. They use the
+surrounding project namespace \texttt{Trisection} and its imports; they are
+excerpts from the development rather than independent Lean files.
+
+\section{Key definitions: geometry before algebra}
+
+\subsection{Finite straightedge-and-compass constructions}
+
+A point is a pair of real coordinates. The initial points are
+$O=(0,0)$ and $I=(1,0)$. A line is represented parametrically as $P+tv$,
+and a circle by its center $C$ and squared radius $r^2$:
+\[
+    (x-C_x)^2+(y-C_y)^2=r^2.
+\]
+Using a squared radius avoids introducing a square root merely to state
+the circle equation.
+
+The predicates \texttt{LineAvailable} and \texttt{CircleAvailable} require
+the data defining a curve to come from existing points. A line joins two
+distinct points; a circle has an existing center and radius equal to the
+distance between two existing points. \texttt{Intersection} permits the three
+types of isolated intersections. Parallel lines and coincident curves cannot
+be used to select an arbitrary new point.
+
+\begin{definition}[Constructibility]
+A point is constructible if it appears after finitely many such intersection
+steps starting from $O$ and $I$.
+\end{definition}
+
+\begin{lean}[caption={Finite constructions and constructible points, from Euc.lean.},
+    label={lst:construction}]
+inductive ConstructionFrom (seed : Set Point) : Set Point → Prop
+  | base : ConstructionFrom seed seed
+  | step {S : Set Point} (previous : ConstructionFrom seed S) {p : Point}
+      (intersection : Intersection S p) : ConstructionFrom seed (insert p S)
+
+abbrev Construction := ConstructionFrom initialPoints
+
+def ConstructibleFrom (seed : Set Point) (p : Point) : Prop :=
+  ∃ S, ConstructionFrom seed S ∧ p ∈ S
+
+abbrev Constructible := ConstructibleFrom initialPoints
+\end{lean}
+
+The constructor \texttt{base} starts with the supplied points, and
+\texttt{step} adds one intersection. Induction on this definition expresses
+induction on the number of construction steps. In particular, the field-theoretic
+condition used later is a theorem about this geometric model, not an assumption
+built into constructibility.
+
+\subsection{Quadratic towers}
+
+For fields $K\subseteq L$, the \emph{extension degree} $[L:K]$ is the
+dimension of $L$ as a vector space over $K$. The notation $K(x)$ denotes
+the smallest subfield containing both $K$ and $x$.
+
+\begin{definition}[Quadratic tower]
+Starting from $\mathbb Q$, adjoin finitely many real roots of nonzero polynomials
+of degree at most two. The resulting fields form a tower
+\[
+    \mathbb Q=K_0\subseteq K_1\subseteq\cdots\subseteq K_m\subseteq\mathbb R,
+    \qquad K_{i+1}=K_i(t_i), \quad [K_{i+1}:K_i]\in\{1,2\}.
+\]
+An extension of degree one is allowed: a new intersection may already have
+coordinates in the current field.
+\end{definition}
+
+\begin{lean}[caption={The inductive field tower, from Algebra.lean.},
+    label={lst:tower}]
+noncomputable def adjoinReal (K : IntermediateField ℚ ℝ) (x : ℝ) :
+    IntermediateField ℚ ℝ := (IntermediateField.adjoin K {x}).restrictScalars ℚ
+
+inductive QuadraticTower : IntermediateField ℚ ℝ → Prop
+  | base : QuadraticTower ⊥
+  | step {K : IntermediateField ℚ ℝ} (previous : QuadraticTower K)
+      (x : ℝ) (p : K[X]) (nonzero : p ≠ 0) (degree_le_two : p.natDegree ≤ 2)
+      (root : aeval x p = 0) : QuadraticTower (adjoinReal K x)
+\end{lean}
+
+Here \texttt{IntermediateField} represents an actual subfield of $\mathbb R$
+containing the specified base field. Its bottom element is the embedded copy
+of $\mathbb Q$. The expression \texttt{aeval x p = 0} means that evaluating
+$p$ at $x$, with coefficients mapped into $\mathbb R$, gives zero.
+The call \texttt{restrictScalars} views $K(x)$ again as an intermediate field
+over $\mathbb Q$; it does not change its underlying elements.
+
+\section{The geometric-to-algebraic bridge}
+
+\subsection{One intersection needs at most one quadratic extension}
+
+\begin{proposition}
+If all existing coordinates lie in a field $K$ from a quadratic tower, each
+permitted intersection has coordinates in an extension $L\supseteq K$ that
+also belongs to a quadratic tower.
+\end{proposition}
+
+For two nonparallel lines, solving linear equations uses only field operations,
+so $L=K$. For a line $P+tv$ and a circle centered at $C$, substitution gives
+\[
+    at^2+bt+c=0,
+\]
+where
+\begin{align*}
+a&=v_x^2+v_y^2,\\
+b&=2\bigl(v_x(P_x-C_x)+v_y(P_y-C_y)\bigr),\\
+c&=(P_x-C_x)^2+(P_y-C_y)^2-r^2.
+\end{align*}
+All coefficients are in $K$. Since $v\ne0$ and the coordinates are real,
+$a>0$, so the polynomial is genuinely quadratic. Adjoining $t$ places
+both coordinates of $P+tv$ in $K(t)$. For two circles with distinct centers,
+subtracting their equations eliminates the squared coordinate terms and
+produces their radical axis. This reduces their intersection to the line-circle case.
+
+The formal lemmas are \path{line_line_over}, \path{line_circle_over}, and
+\path{circle_circle_over}. Their proofs use explicit equations:
+\texttt{field\_simp} clears denominators and \texttt{nlinarith} checks the
+resulting polynomial identities and inequalities. Nonzero denominators and
+nonzero line directions are supplied as hypotheses.
+
+\subsection{Preserving one common field}
+
+\begin{proposition}[Common coordinate field]
+For any finite construction from $O,I$, there is one field $K$ in a quadratic tower
+containing all coordinates of all points in that construction.
+\end{proposition}
+
+The word \emph{one} matters. Knowing that each coordinate belongs to some tower
+would not by itself provide a common field in which to perform the next
+intersection. The induction must preserve every previous coordinate.
+
+\begin{lean}[caption={The common-field invariant, from Euc.lean.},
+    label={lst:coordinates}]
+theorem Construction.coordinates {S : Set Point} (hS : Construction S) :
+    ∃ K : IntermediateField ℚ ℝ, QuadraticTower K ∧ ∀ p ∈ S, Point.over K p := by
+  induction hS with
+  | base =>
+    refine ⟨⊥, QuadraticTower.base, ?_⟩
+    intro p hp
+    rcases hp with rfl | hp
+    · exact ⟨(⊥ : IntermediateField ℚ ℝ).zero_mem, (⊥ : IntermediateField ℚ ℝ).zero_mem⟩
+    · have hp' : p = unitX := Set.mem_singleton_iff.mp hp
+      subst p
+      exact ⟨(⊥ : IntermediateField ℚ ℝ).one_mem, (⊥ : IntermediateField ℚ ℝ).zero_mem⟩
+  | step _ hp ih =>
+    obtain ⟨K, hK, hcoords⟩ := ih
+    obtain ⟨L, hL, hKL, hpL⟩ := hp.over hK hcoords
+    refine ⟨L, hL, ?_⟩
+    intro q hq
+    rcases hq with rfl | hq
+    · exact hpL
+    · exact ⟨hKL (hcoords q hq).1, hKL (hcoords q hq).2⟩
+\end{lean}
+
+The base case puts $0$ and $1$ in the rational field. In the step case,
+\texttt{ih} supplies $K$ and all old coordinate memberships.
+The theorem \path{Intersection.over}, invoked as \texttt{hp.over}, gives $L$,
+its tower property, the inclusion $K\subseteq L$, and the new coordinates.
+An element of the enlarged point set is either the new point or an old point.
+The final two branches handle exactly these alternatives, transporting old
+memberships through \texttt{hKL}.
+
+\subsection{The tower law gives a power of two}
+
+\begin{proposition}[Degree restriction]
+If \texttt{QuadraticTower K}, then $[K:\mathbb Q]=2^n$ for some $n\in\mathbb N$.
+\end{proposition}
+
+An element $x$ is \emph{algebraic over $K$} if a nonzero polynomial in $K[X]$
+vanishes at $x$. Its \emph{minimal polynomial} is the unique monic polynomial
+of smallest degree with this property. Here \emph{monic} means that the leading
+coefficient is one. The minimal polynomial is irreducible: it cannot be factored
+as a product of two polynomials of positive degree over $K$.
+
+Suppose the next field is $K(x)$ and $p(x)=0$, with $p\ne0$ and $\deg p\le2$.
+The minimal polynomial of $x$ divides $p$, and hence
+\[
+    1\le [K(x):K]=\deg(\operatorname{minpoly}_K x)\le2.
+\]
+The tower law multiplies the old total degree by either one or two.
+
+\begin{lean}[caption={Degree restriction via minimal polynomials and the tower law.},
+    label={lst:degree}]
+theorem QuadraticTower.finrank {K : IntermediateField ℚ ℝ} (hK : QuadraticTower K) :
+    ∃ n : ℕ, Module.finrank ℚ K = 2 ^ n := by
+  induction hK with
+  | base => exact ⟨0, by simp [IntermediateField.finrank_bot]⟩
+  | @step K hK x p hp hd hr ih =>
+    obtain ⟨n, hn⟩ := ih
+    have hi : IsIntegral K x := (show IsAlgebraic K x from ⟨p, hp, hr⟩).isIntegral
+    let := IntermediateField.adjoin.finiteDimensional hi
+    have hpos : 0 < Module.finrank K (IntermediateField.adjoin K {x}) :=
+      Module.finrank_pos
+    have hle : Module.finrank K (IntermediateField.adjoin K {x}) ≤ 2 := by
+      rw [IntermediateField.adjoin.finrank hi]
+      exact (natDegree_le_of_dvd (minpoly.dvd K x hr) hp).trans hd
+    have hmul : Module.finrank ℚ (adjoinReal K x) =
+        Module.finrank ℚ K * Module.finrank K (IntermediateField.adjoin K {x}) :=
+      (Module.finrank_mul_finrank ℚ K (IntermediateField.adjoin K {x})).symm
+    have hcases : Module.finrank K (IntermediateField.adjoin K {x}) = 1 ∨
+        Module.finrank K (IntermediateField.adjoin K {x}) = 2 := by omega
+    rcases hcases with h | h
+    · exact ⟨n, by rw [hmul, h, mul_one, hn]⟩
+    · exact ⟨n + 1, by rw [hmul, h, hn, pow_succ]⟩
+\end{lean}
+
+\texttt{IsIntegral K x} means that $x$ is a root of a monic polynomial over $K$.
+Over a field, every algebraic element is integral, since a nonzero leading
+coefficient can be divided out. This gives a finite-dimensional simple extension.
+The equality \path{IntermediateField.adjoin.finrank} identifies its dimension
+with the minimal-polynomial degree; \texttt{minpoly.dvd} supplies the divisibility
+used for the upper bound. The local finite-dimensional instance makes positivity
+of \texttt{Module.finrank} available. Finally, \texttt{omega} handles the small
+natural-number case distinction, and \texttt{pow\_succ} handles multiplication by two.
+
+This is a necessary condition for constructibility. The proof does not claim
+that every algebraic number whose degree is a power of two is constructible.
+
+\section{The algebraic obstruction}
+
+\subsection{A cubic from the triple-angle formula}
+
+Let $t=2\cos(\pi/9)$. Since $3(\pi/9)=\pi/3$,
+\[
+ \frac12=\cos(\pi/3)=4\cos^3(\pi/9)-3\cos(\pi/9),
+ \qquad t^3-3t-1=0.
+\]
+The factor two is useful: it produces a monic polynomial with integer
+coefficients, which fits both Gauss's lemma and the minimal-polynomial API.
+
+\begin{lean}[caption={The defining cubic and its real root, from Algebra.lean.},
+    label={lst:root}]
+noncomputable def trisectionPolynomial : ℚ[X] := X ^ 3 - C 3 * X - 1
+
+theorem two_cos_pi_div_nine_is_root :
+    aeval (2 * Real.cos (Real.pi / 9)) trisectionPolynomial = 0 := by
+  have h := Real.cos_three_mul (Real.pi / 9)
+  rw [show 3 * (Real.pi / 9) = Real.pi / 3 by ring, Real.cos_pi_div_three] at h
+  simp only [trisectionPolynomial, map_sub, map_pow, map_mul, aeval_X, aeval_C, map_one]
+  norm_num
+  nlinarith
+\end{lean}
+
+The proof imports the mathematical identity through \path{Real.cos_three_mul}.
+The \texttt{rw} step identifies the angle and its known cosine.
+Simplification expands polynomial evaluation, after which \texttt{nlinarith}
+proves the remaining algebraic consequence. Trigonometry is used only here and
+in the unit-circle and $60^\circ$ input constructions.
+
+\subsection{Irreducibility by reduction modulo two}
+
+\begin{proposition}
+The polynomial $p(X)=X^3-3X-1$ is irreducible over $\mathbb Q$.
+\end{proposition}
+
+Its reduction in $\mathbb F_2[X]$ is $\bar p(X)=X^3+X+1$.
+Both $\bar p(0)$ and $\bar p(1)$ equal $1$, so it has no root.
+A reducible cubic over a field has a linear factor and therefore a root;
+thus $\bar p$ is irreducible. Because $p$ is monic, irreducibility of its
+reduction lifts to $\mathbb Z[X]$. Gauss's lemma then gives irreducibility
+over $\mathbb Q$.
+
+\begin{lean}[caption={Finite-field irreducibility and its lift to the rationals.},
+    label={lst:irreducibility}]
+theorem trisectionPolynomial_irreducible : Irreducible trisectionPolynomial := by
+  let p : ℤ[X] := X ^ 3 - C 3 * X - 1
+  have hm : p.Monic := by dsimp [p]; monicity <;> norm_num
+  have hi : Irreducible (p.map (Int.castRingHom (ZMod 2))) := by
+    apply irreducible_of_degree_le_three_of_not_isRoot
+    · have hd : (p.map (Int.castRingHom (ZMod 2))).natDegree = 3 := by
+        simp only [p, Polynomial.map_sub, Polynomial.map_pow, map_X,
+          Polynomial.map_mul, map_C, Polynomial.map_one]
+        compute_degree!
+      simp [hd]
+    · intro x
+      simp only [p, Polynomial.map_sub, Polynomial.map_pow, map_X,
+        Polynomial.map_mul, map_C, Polynomial.map_one, IsRoot,
+        eval_sub, eval_pow, eval_mul, eval_X, eval_C, eval_one]
+      fin_cases x <;> norm_num <;> decide
+  have hz : Irreducible p :=
+    Polynomial.Monic.irreducible_of_irreducible_map (Int.castRingHom (ZMod 2)) p hm hi
+  have hq := (hm.irreducible_iff_irreducible_map_fraction_map (K := ℚ)).mp hz
+  simpa [p, trisectionPolynomial, C_ofNat] using hq
+\end{lean}
+
+The local polynomial \texttt{p} has integer coefficients.
+\texttt{Int.castRingHom (ZMod 2)} is the reduction map.
+\texttt{compute\_degree!} checks that the reduced polynomial still has degree three.
+The tactic \texttt{fin\_cases} enumerates the two possible roots, and
+\texttt{norm\_num} together with \texttt{decide} verifies the finite calculations.
+The final two steps lift irreducibility first to the integers and then to the
+rationals. Merely having degree three would not be enough; irreducibility is
+what rules out a smaller minimal polynomial.
+
+\subsection{Why an irreducible cubic cannot occur in a quadratic tower}
+
+\begin{lemma}[Cubic obstruction]
+Let $E/\mathbb Q$ have degree $2^n$. If a monic irreducible polynomial of
+degree three over $\mathbb Q$ vanishes at $x\in E$, then a contradiction follows.
+\end{lemma}
+
+The polynomial is the minimal polynomial of $x$, so
+\[
+    3=[\mathbb Q(x):\mathbb Q]\mid[E:\mathbb Q]=2^n.
+\]
+But the prime $3$ cannot divide a power of $2$.
+
+\begin{lean}[caption={The general cubic obstruction, from Algebra.lean.},
+    label={lst:obstruction}]
+theorem cubic_obstruction
+    {E : Type*} [Field E] [Algebra ℚ E]
+    (p : ℚ[X])
+    (hp : Irreducible p)
+    (hmonic : p.Monic)
+    (hdeg : p.natDegree = 3)
+    (x : E)
+    (hroot : Polynomial.aeval x p = 0)
+    (n : ℕ)
+    (hfin : Module.finrank ℚ E = 2 ^ n) :
+    False := by
+  have hint : IsIntegral ℚ x :=
+    ⟨p, hmonic, hroot⟩
+  have hmin : p = minpoly ℚ x :=
+    minpoly.eq_of_irreducible_of_monic
+      hp hroot hmonic
+  have hdvd :
+      p.natDegree ∣ Module.finrank ℚ E := by
+    rw [hmin]
+    exact minpoly.degree_dvd hint
+  rw [hdeg, hfin] at hdvd
+  exact three_not_dvd_two_pow n hdvd
+\end{lean}
+
+The witness \texttt{hint} records integrality using the monic annihilating
+polynomial. The theorem \path{minpoly.eq_of_irreducible_of_monic} identifies
+that polynomial with the minimal polynomial; \path{minpoly.degree_dvd}
+expresses the tower-law divisibility. After rewriting the two degrees,
+\path{three_not_dvd_two_pow} closes the contradiction.
+
+For the specific number $t$, the project also proves
+\path{minpoly_two_cos_pi_div_nine} and
+\path{finrank_adjoin_two_cos_pi_div_nine}, explicitly identifying its
+minimal polynomial and the exact degree $[\mathbb Q(t):\mathbb Q]=3$.
+
+\section{From the given angle to the final theorem}
+
+\subsection{The input angle and the output ray}
+
+To formalize a geometric trisection problem, the given angle must be available
+as input. Conversely, a successful construction may return any nonzero point
+on the trisecting ray, rather than a point already on the unit circle.
+
+\begin{lean}[caption={Angles as input data and rays as output, from Trisection.lean.},
+    label={lst:angles}]
+noncomputable def unitPoint (θ : ℝ) : Point := (Real.cos θ, Real.sin θ)
+
+def OnRay (θ : ℝ) (p : Point) : Prop :=
+  ∃ r : ℝ, 0 < r ∧ p = (r * Real.cos θ, r * Real.sin θ)
+
+noncomputable def angleSeed (θ : ℝ) : Set Point := insert (unitPoint θ) initialPoints
+
+def Trisectible (θ : ℝ) : Prop :=
+  ∃ p : Point, ConstructibleFrom (angleSeed θ) p ∧ OnRay (θ / 3) p
+\end{lean}
+
+The positive scale factor in \texttt{OnRay} excludes the origin and the opposite
+ray. The initial set \texttt{angleSeed} supplies the unit segment together with
+the given angle's unit point.
+
+Two auxiliary results connect this definition with ordinary constructibility:
+\begin{enumerate}[label=\arabic*., leftmargin=*]
+\item \path{sixty_degree_seed_constructible} constructs the entire $60^\circ$
+input set from $O,I$: the upper intersection of the two unit circles centered
+at $O$ and $I$ is $(1/2,\sqrt3/2)$.
+\item \path{normalize_ray} constructs the unit point of any constructed ray.
+If its known point is $r(\cos\theta,\sin\theta)$ with $r>0$, the line through
+the origin reaches $(\cos\theta,\sin\theta)$ at parameter $1/r$.
+The identity $\cos^2\theta+\sin^2\theta=1$ puts this point on the available
+unit circle.
+\end{enumerate}
+
+The concatenation lemma \path{ConstructionFrom.trans} then combines the
+construction of the input with any construction performed using that input.
+Thus a hypothetical trisection of the given $60^\circ$ angle would yield
+a $20^\circ$ unit point constructible from $O,I$ alone.
+
+\subsection{Moving the real root into the coordinate field}
+
+The cubic obstruction applies to an element of the extension field $K$.
+A real number together with a proof of membership in $K$ must therefore
+be packaged as an element of the subtype representing $K$.
+
+\begin{lean}[caption={Applying the abstract obstruction to the real coordinate.},
+    label={lst:subfield}]
+theorem two_cos_pi_div_nine_not_in_quadratic_tower :
+    ¬ InQuadraticTower (2 * Real.cos (Real.pi / 9)) := by
+  rintro ⟨K, hK, hxK⟩
+  obtain ⟨n, hn⟩ := hK.finrank
+  let x : K := ⟨2 * Real.cos (Real.pi / 9), hxK⟩
+  have hroot : aeval x trisectionPolynomial = 0 := by
+    apply Subtype.ext
+    have hr := two_cos_pi_div_nine_is_root
+    norm_num [trisectionPolynomial, x] at hr ⊢
+    exact hr
+  exact cubic_obstruction trisectionPolynomial trisectionPolynomial_irreducible
+    trisectionPolynomial_monic trisectionPolynomial_natDegree x hroot n hn
+\end{lean}
+
+The existential hypothesis gives $K$, its tower property, and $t\in K$.
+The line \texttt{let x : K := ...} turns that membership into a field element.
+\texttt{Subtype.ext} reduces the polynomial equation in $K$ to the known
+equation in $\mathbb R$. The theorem from Listing~\ref{lst:obstruction}
+then applies with the degree supplied by \texttt{hK.finrank}.
+
+If the $20^\circ$ unit point were constructible, the common-field theorem would
+put $\cos(\pi/9)$ in such a $K$. Closure under multiplication also puts
+$2\cos(\pi/9)$ in $K$. This proves
+\path{twenty_degrees_not_constructible}.
+
+\subsection{Assembling the contradiction}
+
+\begin{lean}[caption={The final impossibility result and its general consequence.},
+    label={lst:final}]
+theorem sixty_degrees_not_trisectible : ¬ Trisectible (Real.pi / 3) := by
+  rintro ⟨p, hp, hray⟩
+  have hn := normalize_ray (Set.subset_insert _ _) hp hray
+  obtain ⟨S, hS, hmem⟩ := hn
+  have hconstruct := sixty_degree_seed_constructible.trans hS
+  apply twenty_degrees_not_constructible
+  have hangle : Real.pi / 3 / 3 = Real.pi / 9 := by ring
+  rw [hangle] at hmem
+  exact ⟨S, hconstruct, hmem⟩
+
+theorem not_all_angles_trisectible :
+    ¬ (∀ θ : ℝ, 0 < θ → θ < Real.pi → ConstructibleAngle θ → Trisectible θ) := by
+  intro h
+  exact sixty_degrees_not_trisectible
+    (h (Real.pi / 3) (by positivity) (by linarith [Real.pi_pos])
+      sixty_degrees_constructible)
+\end{lean}
+
+The first theorem follows the geometric argument directly:
+\begin{enumerate}[label=\arabic*., leftmargin=*]
+\item \texttt{rintro} assumes a constructed point on the trisecting ray.
+\item \texttt{normalize\_ray} turns it into the unit point at angle
+$(\pi/3)/3$.
+\item \texttt{sixty\_degree\_seed\_constructible.trans} replaces the supplied
+$60^\circ$ input by its actual construction from the unit segment.
+\item \texttt{ring} proves $(\pi/3)/3=\pi/9$, so the resulting construction
+contradicts \path{twenty_degrees_not_constructible}.
+\end{enumerate}
+
+The second theorem assumes a trisection method for every constructible angle
+in $(0,\pi)$ and applies it to $\pi/3$. Positivity of $\pi$ verifies the interval
+conditions, and \path{sixty_degrees_constructible} verifies the input condition.
+The first theorem then supplies the contradiction.
+
+\section{Core techniques and verification}
+
+The main formalization choices are:
+\begin{itemize}[leftmargin=*]
+\item \textbf{Inductive definitions for finite processes.}
+Both constructions and field towers support direct induction.
+\item \textbf{A common-field invariant.}
+Each geometric step enlarges one field containing all previous coordinates.
+\item \textbf{Explicit algebra for intersections.}
+Parametric lines, squared radii, and radical axes expose equations of degree
+at most two.
+\item \textbf{Minimal polynomials instead of manual bases.}
+Mathlib provides simple-extension dimensions, divisibility, and the tower law.
+\item \textbf{A finite irreducibility check.}
+Reduction modulo two turns the absence of roots into two cases.
+\item \textbf{Faithful input and output semantics.}
+Constructing the given angle and normalizing the output ray complete the
+connection between the geometric question and the algebraic contradiction.
+\end{itemize}
+
+The toolchain and Mathlib revision are fixed by \path{lean-toolchain} and
+\path{lake-manifest.json}. From the repository root, the formal development
+is checked by \texttt{lake build}. Its proofs contain no \texttt{sorry},
+\texttt{admit}, or added axioms.
+
+For an explicit dependency audit, after \texttt{import Trisection} one can run
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize,frame=single,breaklines=true]
+#print axioms Trisection.sixty_degrees_not_trisectible
+#print axioms Trisection.not_all_angles_trisectible
+\end{lstlisting}
+These results use Lean's standard \texttt{propext}, \texttt{Classical.choice},
+and \texttt{Quot.sound}. The geometric-to-algebraic bridge is proved in the
+project, rather than introduced as an extra axiom.
+
+\end{document}
